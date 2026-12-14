@@ -80,7 +80,7 @@ export const StoreDetailModal = ({ store, isOpen, onClose, isFavorite, onToggleF
     const outletFilteredItems = hasOutlets && selectedOutletId !== 'all' && selectedOutletId !== 'select'
         ? store.items.filter((item) => item.storeId === selectedOutletId)
         : store.items;
-    const uniqueItems = outletFilteredItems.filter((item, index, items) => items.findIndex((candidate) => candidate.id === item.id || (candidate.name === item.name && candidate.isVeg === item.isVeg && candidate.storeId === item.storeId)) === index);
+    const uniqueItems = outletFilteredItems.filter((item, index, items) => items.findIndex((candidate) => candidate.id === item.id || (candidate.name === item.name && candidate.isVeg === item.isVeg && candidate.storeId === item.storeId && candidate.category === item.category)) === index);
     // Compute available categories dynamically
     const availableCategories = currentOutlet
         ? currentOutlet.menuCategories

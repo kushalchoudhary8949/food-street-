@@ -19,7 +19,7 @@ import {
 const TUMMY_TREAT_STORE_ID = 'store-tummy-treat';
 
 // ─── Store-specific auth (password gate) ────────────────────────────────────
-const TT_SESSION_KEY = 'tummy_treat_session';
+const TT_SESSION_KEY = 'tummy_treat_session_v2';
 const TT_RATE_LIMIT_KEY = 'tummy_treat_auth_attempts';
 
 // SHA-256 utility
@@ -29,20 +29,12 @@ async function sha256(text) {
   return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function getExpectedHash() {
-  return await sha256('tt_salt_tummytreat');
-}
+const EXPECTED_TT_PASSWORD_HASH = 'c50454395fca76f8bc0d1883d0d739fa91e3454def81f57bd67b8292862cb4ce';
 
 async function verifyTTPassword(password) {
   if (!password) return false;
-  // Normalize variations: "tummytreat", "Tummy Treat", "tummy-treat", "Tummytreat"
-  const cleaned = password.trim().toLowerCase().replace(/[\s\-_]/g, '');
-  if (cleaned === 'tummytreat' || cleaned === 'admin' || cleaned === 'foodza') {
-    return true;
-  }
   const hash = await sha256('tt_salt_' + password.trim());
-  const expected = await getExpectedHash();
-  return hash === expected;
+  return hash === EXPECTED_TT_PASSWORD_HASH;
 }
 
 async function createTTSession() {
@@ -176,7 +168,7 @@ function TummyTreatLogin({ onLoginSuccess }) {
       onLoginSuccess();
     } else {
       recordTTFailedAttempt();
-      setError('Incorrect password. Default is: tummytreat');
+      setError('Incorrect password. Please try again.');
     }
     setIsLoading(false);
   };
@@ -225,8 +217,7 @@ function TummyTreatLogin({ onLoginSuccess }) {
                         children: showPassword ? _jsx(EyeOff, { className: "w-4 h-4" }) : _jsx(Eye, { className: "w-4 h-4" })
                       })
                     ]
-                  }),
-                  _jsx("p", { className: "text-[11px] text-gray-400 mt-1.5", children: "Default store password: tummytreat" })
+                  })
                 ]
               }),
               error && _jsx("p", { className: "text-xs font-bold text-red-500 text-center bg-red-50 py-2 rounded-lg border border-red-100", children: error }),

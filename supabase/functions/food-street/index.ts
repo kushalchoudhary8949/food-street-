@@ -325,6 +325,99 @@ async function handleSeed(body: any) {
   });
 }
 
+// ── Tummy Treat Admin Auth (secrets stored in Supabase Edge Function env) ─────
+
+function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function toHex(buf: ArrayBuffer): string {
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function derivePbkdf2Hex(password: string, salt: string): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: enc.encode(salt),
+      iterations: 100000,
+      hash: "SHA-256",
+    },
+    keyMaterial,
+    256,
+  );
+  return toHex(bits);
+}
+
+async function signTummyTreatToken(expiresAt: number, secret: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(`tummy-treat:${expiresAt}`));
+  return `${expiresAt}.${toHex(sig)}`;
+}
+
+async function handleTummyTreatLogin(req: Request) {
+  const body = await getJsonBody(req) as any;
+  const password = typeof body?.password === "string" ? body.password.trim() : "";
+  const salt = Deno.env.get("TUMMY_TREAT_SALT") ?? "";
+  const expectedHash = Deno.env.get("TUMMY_TREAT_PASSWORD_HASH") ?? "";
+  const sessionSecret = Deno.env.get("JWT_ACCESS_SECRET") || Deno.env.get("FOODZA_OTP_API_SECRET") || "";
+
+  if (!salt || !expectedHash || !sessionSecret) {
+    return jsonResponse({ success: false, error: "Portal auth is not configured on the server." }, 503);
+  }
+  if (!password) {
+    return jsonResponse({ success: false, error: "Password is required." }, 400);
+  }
+
+  const derived = await derivePbkdf2Hex(password, salt);
+  if (!timingSafeEqualHex(derived, expectedHash)) {
+    return jsonResponse({ success: false, error: "Incorrect password. Please try again." }, 401);
+  }
+
+  const expiresAt = Date.now() + 14 * 24 * 3600 * 1000;
+  const token = await signTummyTreatToken(expiresAt, sessionSecret);
+  return jsonResponse({ success: true, token });
+}
+
+async function handleTummyTreatVerify(req: Request) {
+  const body = await getJsonBody(req) as any;
+  const token = typeof body?.token === "string" ? body.token.trim() : "";
+  const sessionSecret = Deno.env.get("JWT_ACCESS_SECRET") || Deno.env.get("FOODZA_OTP_API_SECRET") || "";
+  if (!token || !sessionSecret) return jsonResponse({ valid: false });
+
+  const [expStr, sig] = token.split(".");
+  const exp = Number(expStr);
+  if (!expStr || !sig || !Number.isFinite(exp) || Date.now() > exp) {
+    return jsonResponse({ valid: false });
+  }
+
+  const expectedToken = await signTummyTreatToken(exp, sessionSecret);
+  const [, expectedSig] = expectedToken.split(".");
+  return jsonResponse({ valid: timingSafeEqualHex(sig, expectedSig) });
+}
+
 // ── Router ───────────────────────────────────────────────────────────────────
 
 Deno.serve(async (req: Request) => {
@@ -341,6 +434,10 @@ Deno.serve(async (req: Request) => {
 
   // Health
   if (path === "/status" && method === "GET") return handleStatus();
+
+  // Tummy Treat Store Portal Auth
+  if (path === "/v1/tummy-treat/login" && method === "POST") return handleTummyTreatLogin(req);
+  if (path === "/v1/tummy-treat/verify" && method === "POST") return handleTummyTreatVerify(req);
 
   // Customer authentication. OTP state and WhatsApp credentials remain on YouPI;
   // FoodZa accounts and refresh sessions are stored in FoodZa's own Supabase DB.

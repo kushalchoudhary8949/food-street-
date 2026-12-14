@@ -845,3 +845,44 @@ export async function placeCustomerOrder(orderPayload) {
     return { success: false, error: error.message || 'Failed to persist order' };
   }
 }
+
+/**
+ * Authenticate Tummy Treat store portal password on the server (no hash/secret in frontend bundle)
+ */
+export async function loginTummyTreat(password) {
+  try {
+    const res = await fetchFoodStreet('/v1/tummy-treat/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return {
+      success: Boolean(res.ok && data.success && data.token),
+      token: data.token || null,
+      error: data.error || (res.ok ? '' : 'Incorrect password. Please try again.'),
+    };
+  } catch (error) {
+    console.error('API: loginTummyTreat failed:', error);
+    return { success: false, token: null, error: 'Unable to reach authentication server. Please try again.' };
+  }
+}
+
+/**
+ * Verify Tummy Treat store portal session token with the server
+ */
+export async function verifyTummyTreatSession(token) {
+  if (!token) return false;
+  try {
+    const res = await fetchFoodStreet('/v1/tummy-treat/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({}));
+    return Boolean(data.valid);
+  } catch {
+    return false;
+  }
+}

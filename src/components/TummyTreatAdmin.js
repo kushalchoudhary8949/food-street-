@@ -9,7 +9,8 @@ import {
 } from 'lucide-react';
 import {
   fetchStoresFromDb, saveStoresToDb, fetchCategoriesFromDb,
-  subscribeToOrders, updateOrderStatusInDb, deleteOrderFromDb
+  subscribeToOrders, updateOrderStatusInDb, deleteOrderFromDb,
+  loginTummyTreat, verifyTummyTreatSession
 } from '../services/api';
 import { STORES } from '../data/mockData';
 import {
@@ -18,47 +19,20 @@ import {
 
 const TUMMY_TREAT_STORE_ID = 'store-tummy-treat';
 
-// ─── Store-specific auth (password gate) ────────────────────────────────────
+// ─── Store-specific auth (server-verified; zero secrets in frontend) ────────
 const TT_SESSION_KEY = 'tummy_treat_session_v2';
 const TT_RATE_LIMIT_KEY = 'tummy_treat_auth_attempts';
-
-// SHA-256 utility
-async function sha256(text) {
-  const enc = new TextEncoder();
-  const buf = await crypto.subtle.digest('SHA-256', enc.encode(text));
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-const EXPECTED_TT_PASSWORD_HASH = 'c50454395fca76f8bc0d1883d0d739fa91e3454def81f57bd67b8292862cb4ce';
-
-async function verifyTTPassword(password) {
-  if (!password) return false;
-  const hash = await sha256('tt_salt_' + password.trim());
-  return hash === EXPECTED_TT_PASSWORD_HASH;
-}
-
-async function createTTSession() {
-  const ts = Date.now().toString();
-  const sig = await sha256(`${ts}:tt_session_secret:tummy`);
-  const token = `${ts}.${sig}`;
-  localStorage.setItem(TT_SESSION_KEY, token);
-  return token;
-}
 
 async function verifyTTSession() {
   try {
     const token = localStorage.getItem(TT_SESSION_KEY);
     if (!token) return false;
-    const [ts, sig] = token.split('.');
-    const time = parseInt(ts, 10);
-    if (isNaN(time) || Date.now() - time > 14 * 24 * 3600 * 1000) {
+    const isValid = await verifyTummyTreatSession(token);
+    if (!isValid) {
       localStorage.removeItem(TT_SESSION_KEY);
       return false;
     }
-    const expected = await sha256(`${ts}:tt_session_secret:tummy`);
-    if (sig === expected) return true;
-    localStorage.removeItem(TT_SESSION_KEY);
-    return false;
+    return true;
   } catch {
     return false;
   }
@@ -161,14 +135,14 @@ function TummyTreatLogin({ onLoginSuccess }) {
     }
     setIsLoading(true);
     setError('');
-    const isValid = await verifyTTPassword(password);
-    if (isValid) {
-      await createTTSession();
+    const result = await loginTummyTreat(password);
+    if (result.success && result.token) {
+      localStorage.setItem(TT_SESSION_KEY, result.token);
       localStorage.removeItem(TT_RATE_LIMIT_KEY);
       onLoginSuccess();
     } else {
       recordTTFailedAttempt();
-      setError('Incorrect password. Please try again.');
+      setError(result.error || 'Incorrect password. Please try again.');
     }
     setIsLoading(false);
   };
